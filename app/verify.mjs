@@ -134,8 +134,28 @@ try {
   await p.getByText("Доступно обновление v0.2.0", { exact: true }).waitFor();
   await p.getByLabel("Скрыть уведомление").click();
   await p.locator(".update-notice").waitFor({ state: "detached" });
+  await p.getByRole("button", { name: "Релизы Flowseal", exact: true }).click();
+  await p.evaluate(() =>
+    window.systemEvent({
+      flowReleases: [
+        {
+          tag: "2.1.0",
+          date: "2026-12-21",
+          notes: "- Профили Flowseal",
+          canInstall: true,
+          newer: true,
+        },
+      ],
+    }),
+  );
+  await p.getByText("• Профили Flowseal", { exact: true }).waitFor();
+  if (await p.getByText("Проверить снова", { exact: true }).count())
+    throw Error("duplicate action");
+  await p.keyboard.press("Escape");
   await p.getByLabel("Настройки", { exact: true }).click();
-  await p.getByText("Обновления Flowseal").waitFor();
+  await p
+    .getByText("Автоматические обновления Flowseal", { exact: true })
+    .waitFor();
   await p.waitForTimeout(300);
   await p.screenshot({ path: "../settings.png" });
   await p.getByRole("switch", { name: "Экономный режим" }).click();

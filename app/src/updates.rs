@@ -45,6 +45,9 @@ fn release() -> Result<Value> {
     let meta: Value = serde_json::from_slice(&get(
         "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/latest",
     )?)?;
+    flow_info(&meta)
+}
+fn flow_info(meta: &Value) -> Result<Value> {
     let tag = meta["tag_name"].as_str().ok_or("Нет версии")?;
     let ver = Version::parse(tag.trim_start_matches('v'))?;
     let asset = meta["assets"]
@@ -255,11 +258,14 @@ pub fn check(version: &str, install: bool) -> Result<Value> {
 }
 fn check_at(version: &str, install: bool, path: PathBuf) -> Result<Value> {
     let info = release()?;
+    apply_flow(version, install, path, &info)
+}
+fn apply_flow(version: &str, install: bool, path: PathBuf, info: &Value) -> Result<Value> {
     let tag = info["version"].as_str().unwrap();
     let newer = Version::parse(tag)? > Version::parse(version)?;
     if newer && install {
         let bytes = get(info["url"].as_str().unwrap())?;
-        let (dir, list) = unpack(&bytes, &info)?;
+        let (dir, list) = unpack(&bytes, info)?;
         for p in list.as_array().unwrap() {
             prepare(&dir, p)?;
         }
@@ -444,4 +450,43 @@ pub fn gui_update(selected: Option<&str>) -> Result<Value> {
         Command::new(executable).spawn()?;
     }
     Ok(json!({"restart":true}))
+}
+pub fn flow_releases(installed: &str, selected: Option<&str>) -> Result<Value> {
+    let releases: Vec<Value> = serde_json::from_slice(&get(
+        "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases?per_page=10",
+    )?)?;
+    let installed_version = Version::parse(installed)?;
+    let mut entries = Vec::new();
+    for release in releases.iter().take(10) {
+        if release["draft"] == true || release["prerelease"] == true {
+            continue;
+        }
+        let Some(tag) = release["tag_name"].as_str() else {
+            continue;
+        };
+        let Ok(version) = Version::parse(tag.strip_prefix('v').unwrap_or(tag)) else {
+            continue;
+        };
+        if !version.pre.is_empty() {
+            continue;
+        }
+        let info = flow_info(release).ok().filter(|info| {
+            info["digest"]
+                .as_str()
+                .is_some_and(|digest| digest.starts_with("sha256:"))
+        });
+        let newer = version > installed_version;
+        let can_install = newer && info.is_some();
+        entries.push((version,json!({"tag":tag,"date":release["published_at"],"notes":release["body"].as_str().unwrap_or("").chars().take(8000).collect::<String>(),"canInstall":can_install,"newer":newer}),info));
+    }
+    entries.sort_by(|a, b| b.0.cmp(&a.0));
+    if let Some(tag) = selected {
+        let info = entries
+            .iter()
+            .find(|(_, entry, _)| entry["tag"] == tag && entry["canInstall"] == true)
+            .and_then(|(_, _, info)| info.as_ref())
+            .ok_or("Эту версию Flowseal нельзя установить")?;
+        return apply_flow(installed, true, cache(), info);
+    }
+    Ok(json!({"flowReleases":entries.into_iter().map(|(_,entry,_)|entry).collect::<Vec<_>>()}))
 }

@@ -326,8 +326,15 @@ fn main() {
                 let proxy = smoke_proxy.clone();
                 let installed = version.clone();
                 let install = v["install"] == true;
+                let list = v["list"] == true;
+                let tag = v["tag"].as_str().map(str::to_owned);
                 std::thread::spawn(move || {
-                    let data = updates::check(&installed, install)
+                    let result = if list || tag.is_some() {
+                        updates::flow_releases(&installed, tag.as_deref())
+                    } else {
+                        updates::check(&installed, install)
+                    };
+                    let data = result
                         .unwrap_or_else(|e| json!({"error":e.to_string()}));
                     let _ = proxy.send_event(json!({"op":"checked","data":data}));
                 });

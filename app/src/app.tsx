@@ -125,6 +125,7 @@ type Message = {
 declare global {
   interface Window {
     systemEvent: (s: {
+      flowReleases?: GuiRelease[];
       installed?: string;
       profiles?: Profile[];
       startup?: boolean;
@@ -238,6 +239,9 @@ function App() {
     } | null>(null),
     [target, rename] = useState(""),
     [label, setLabel] = useState("");
+  const [flowOpen, setFlowOpen] = useState(false),
+    [flowReleases, setFlowReleases] = useState<GuiRelease[]>([]),
+    [flowTag, setFlowTag] = useState("");
   const [guiOpen, setGuiOpen] = useState(false),
     [guiReleases, setGuiReleases] = useState<GuiRelease[]>([]),
     [selectedTag, selectTag] = useState(""),
@@ -247,9 +251,23 @@ function App() {
   const latestUpdate = guiReleases.find(
     (release) => release.canInstall && release.newer,
   );
-  const selectedUpdate = guiReleases.find(
-    (release) => release.tag === selectedTag,
+  const visibleReleases = flowOpen ? flowReleases : guiReleases;
+  const visibleTag = flowOpen ? flowTag : selectedTag;
+  const selectedUpdate = visibleReleases.find(
+    (release) => release.tag === visibleTag,
   );
+  const [flowListRequested, requestFlowList] = useState(false);
+  function openFlowReleases() {
+    setFlowOpen(true);
+    requestFlowList(true);
+  }
+  useEffect(() => {
+    if (!flowOpen || busy || !flowListRequested) return;
+    requestFlowList(false);
+    setBusy(true);
+    setStatus("Загружаем релизы…");
+    send("updates", { list: true });
+  }, [flowOpen, busy, flowListRequested]);
   function loadGuiReleases() {
     setGuiBusy(true);
     setGuiStatus("Загружаем релизы…");
@@ -318,6 +336,20 @@ function App() {
       first = true,
       smoke = false;
     window.systemEvent = (s) => {
+      if (s.flowReleases) {
+        const releases = s.flowReleases.slice(0, 10);
+        setBusy(false);
+        setFlowReleases(releases);
+        setFlowTag((previous) =>
+          releases.some((release) => release.tag === previous)
+            ? previous
+            : ((releases.find((release) => release.canInstall) ?? releases[0])
+                ?.tag ?? ""),
+        );
+        setStatus(
+          releases.length ? "" : "Релизы Flowseal пока не опубликованы",
+        );
+      }
       if (s.installed) {
         last = s.last ?? 0;
         if (last)
@@ -613,49 +645,7 @@ function App() {
                 checked={!!cfg.closeTray}
                 onCheckedChange={(checked) => update({ closeTray: checked })}
               />
-              <h4>Обновления Flowseal</h4>
-              <div className="release">
-                <div className="row">
-                  <strong>Flowseal {version}</strong>
-                  <i />
-                  <small>{catalog.length} стратегий</small>
-                </div>
-                <span role="status">{status}</span>
-                <div className="row">
-                  <Button
-                    variant="light"
-                    disabled={busy || staged}
-                    onClick={() => check(false)}
-                  >
-                    {busy ? "Подождите…" : "Проверить обновления"}
-                  </Button>
-                  {available && !staged && (
-                    <Button
-                      className="run"
-                      disabled={busy}
-                      onClick={() => check(true)}
-                    >
-                      Загрузить {available}
-                    </Button>
-                  )}
-                  {version !== "2.0.0" && !staged && (
-                    <Button
-                      variant="subtle"
-                      disabled={busy}
-                      onClick={() => {
-                        if (
-                          confirm(
-                            "Вернуться к встроенной версии после перезапуска?",
-                          )
-                        )
-                          send("rollback");
-                      }}
-                    >
-                      Встроенная версия
-                    </Button>
-                  )}
-                </div>
-              </div>
+              <h4>Автоматические обновления Flowseal</h4>
               <Switch
                 label="Проверять GitHub при запуске"
                 description="Не чаще одного раза в сутки. Проверяется последний стабильный релиз."
@@ -775,9 +765,12 @@ function App() {
             </form>
           </Modal>
           <Modal
-            opened={guiOpen}
-            onClose={() => setGuiOpen(false)}
-            title="Обновление Zapret2-GUI"
+            opened={guiOpen || flowOpen}
+            onClose={() => {
+              setGuiOpen(false);
+              setFlowOpen(false);
+            }}
+            title={flowOpen ? "Обновление Flowseal" : "Обновление Zapret2-GUI"}
             size={720}
             radius="xl"
             centered
@@ -785,19 +778,25 @@ function App() {
           >
             <div className="release-heading">
               <span>Выберите версию</span>
-              <small>rangerxxyy/Zapret2-GUI</small>
+              <small>
+                {flowOpen
+                  ? "Flowseal/zapret-discord-youtube"
+                  : "rangerxxyy/Zapret2-GUI"}
+              </small>
               <small className="release-source">GitHub</small>
             </div>
-            {guiStatus && <p role="status">{guiStatus}</p>}
+            {(flowOpen ? status : guiStatus) && (
+              <p role="status">{flowOpen ? status : guiStatus}</p>
+            )}
             <div
               className="release-list"
               role="radiogroup"
-              aria-label="Версии Zapret2-GUI"
+              aria-label={flowOpen ? "Версии Flowseal" : "Версии Zapret2-GUI"}
             >
-              {guiReleases.map((release) => (
+              {visibleReleases.map((release) => (
                 <div
                   className="release-card"
-                  data-selected={selectedTag === release.tag}
+                  data-selected={visibleTag === release.tag}
                   key={release.tag}
                 >
                   <label className="release-choice">
@@ -812,11 +811,13 @@ function App() {
                     <input
                       type="radio"
                       name="gui-release"
-                      checked={selectedTag === release.tag}
-                      onChange={() => selectTag(release.tag)}
+                      checked={visibleTag === release.tag}
+                      onChange={() =>
+                        (flowOpen ? setFlowTag : selectTag)(release.tag)
+                      }
                     />
                   </label>
-                  {selectedTag === release.tag && (
+                  {visibleTag === release.tag && (
                     <div className="release-detail">
                       {release.notes.trim()
                         ? release.notes
@@ -843,30 +844,46 @@ function App() {
             {selectedUpdate && !selectedUpdate.canInstall && (
               <p className="release-hint">Установка этой версии недоступна.</p>
             )}
-            {selectedUpdate?.canInstall && live && (
+            {!flowOpen && selectedUpdate?.canInstall && live && (
               <p className="release-hint">
                 Остановите стратегию перед обновлением.
               </p>
             )}
             <div className="release-actions">
               <Button
-                variant="light"
-                disabled={guiBusy}
-                onClick={loadGuiReleases}
-              >
-                Проверить снова
-              </Button>
-              <Button
-                disabled={guiBusy || !!live || !selectedUpdate?.canInstall}
+                disabled={
+                  (flowOpen ? busy || staged : guiBusy || !!live) ||
+                  !selectedUpdate?.canInstall
+                }
                 onClick={() => {
-                  setGuiBusy(true);
-                  setGuiStatus("Загружаем обновление…");
-                  send("guiUpdate", { tag: selectedTag });
+                  if (flowOpen) {
+                    setBusy(true);
+                    setStatus("Загружаем комплект…");
+                    send("updates", { tag: flowTag });
+                  } else {
+                    setGuiBusy(true);
+                    setGuiStatus("Загружаем обновление…");
+                    send("guiUpdate", { tag: selectedTag });
+                  }
                 }}
               >
                 Установить
               </Button>
             </div>
+            {flowOpen && version !== "2.0.0" && !staged && (
+              <Button
+                variant="subtle"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    confirm("Вернуться к встроенной версии после перезапуска?")
+                  )
+                    send("rollback");
+                }}
+              >
+                Встроенная версия
+              </Button>
+            )}
           </Modal>
           <header
             onMouseDown={(e) => {
@@ -888,7 +905,18 @@ function App() {
                 <span className="version-dot" aria-hidden="true" />
               )}
             </Button>
-            <div className={available || staged ? "settingsDot" : ""}>
+            <Button
+              variant="subtle"
+              size="xs"
+              aria-label="Релизы Flowseal"
+              onClick={openFlowReleases}
+            >
+              Flowseal {version}
+              {(available || staged) && (
+                <span className="version-dot" aria-hidden="true" />
+              )}
+            </Button>
+            <div>
               <Icon label="Настройки" click={() => openSettings(true)}>
                 <Settings />
               </Icon>
