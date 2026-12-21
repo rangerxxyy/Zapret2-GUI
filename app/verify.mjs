@@ -98,9 +98,10 @@ try {
   await p.evaluate(() =>
     window.guiUpdate({
       releases: Array.from({ length: 11 }, (_, i) => ({
-        tag: i === 0 ? "v0.2.0" : "v0.1." + (10 - i),
+        tag: i === 0 ? "v0.2.0" : i === 1 ? "v0.1.0" : "v0.0." + (10 - i),
         date: "2026-12-21",
-        canInstall: i === 0,
+        canInstall: i <= 1,
+        newer: i === 0,
         notes:
           i === 0 ? "## Изменения\n- Проверка обновления" : "Предыдущий выпуск",
       })),
@@ -110,6 +111,13 @@ try {
   if ((await p.locator(".release-list").getByRole("radio").count()) !== 10)
     throw Error("release limit");
   await p.locator(".release-list").getByRole("radio").nth(1).check();
+  if (
+    !(await p
+      .getByRole("button", { name: "Установить", exact: true })
+      .isEnabled())
+  )
+    throw Error("reinstall current release");
+  await p.locator(".release-list").getByRole("radio").nth(2).check();
   await p.getByText("Предыдущий выпуск", { exact: true }).waitFor();
   if (
     await p.getByRole("button", { name: "Установить", exact: true }).isEnabled()

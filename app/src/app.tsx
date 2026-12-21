@@ -206,6 +206,7 @@ type GuiRelease = {
   date: string | null;
   notes: string;
   canInstall: boolean;
+  newer: boolean;
 };
 function App() {
   const [live, liveSet] = useState<Profile | null>(null),
@@ -243,7 +244,9 @@ function App() {
     [dismissedUpdate, dismissUpdate] = useState("");
   const [guiBusy, setGuiBusy] = useState(false),
     [guiStatus, setGuiStatus] = useState("");
-  const latestUpdate = guiReleases.find((release) => release.canInstall);
+  const latestUpdate = guiReleases.find(
+    (release) => release.canInstall && release.newer,
+  );
   const selectedUpdate = guiReleases.find(
     (release) => release.tag === selectedTag,
   );

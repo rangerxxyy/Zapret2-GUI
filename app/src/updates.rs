@@ -381,8 +381,9 @@ pub fn gui_update(selected: Option<&str>) -> Result<Value> {
                 .iter()
                 .any(|asset| asset["name"] == ASSET && asset["digest"].is_string())
         });
-        let can_install = supported && version > installed;
-        entries.push((version,json!({"tag":tag,"date":release["published_at"],"notes":release["body"].as_str().unwrap_or("").chars().take(8000).collect::<String>(),"canInstall":can_install})));
+        let newer = version > installed;
+        let can_install = supported && version >= installed;
+        entries.push((version,json!({"tag":tag,"date":release["published_at"],"notes":release["body"].as_str().unwrap_or("").chars().take(8000).collect::<String>(),"canInstall":can_install,"newer":newer})));
     }
     entries.sort_by(|a, b| b.0.cmp(&a.0));
     let Some(tag) = selected else {
@@ -420,11 +421,26 @@ pub fn gui_update(selected: Option<&str>) -> Result<Value> {
             .join("Zapret-UI/releases")
             .join(version.to_string());
         fs::create_dir_all(&path)?;
-        let mut file = tempfile::NamedTempFile::new_in(&path)?;
-        file.write_all(&bytes)?;
-        file.as_file().sync_all()?;
-        let executable = path.join(ASSET);
-        file.persist(&executable)?;
+        let existing = path.join(ASSET);
+        let executable = if fs::read(&existing).is_ok_and(|installed| installed == bytes) {
+            existing
+        } else {
+            // Windows keeps a running EXE locked. Stage a replacement alongside it.
+            let destination = if existing.exists() {
+                tempfile::Builder::new()
+                    .prefix("reinstall-")
+                    .tempdir_in(&path)?
+                    .keep()
+                    .join(ASSET)
+            } else {
+                existing
+            };
+            let mut file = tempfile::NamedTempFile::new_in(destination.parent().unwrap())?;
+            file.write_all(&bytes)?;
+            file.as_file().sync_all()?;
+            file.persist(&destination)?;
+            destination
+        };
         Command::new(executable).spawn()?;
     }
     Ok(json!({"restart":true}))
