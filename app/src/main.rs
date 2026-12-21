@@ -122,25 +122,35 @@ fn save_settings(path: &std::path::Path, value: &Value) -> io::Result<()> {
     Ok(())
 }
 fn status_icon(running: bool) -> Vec<u8> {
-    let mut pixels = vec![0; 48 * 48 * 4];
+    const SIZE: usize = 48;
+    const BASE_SIZE: usize = 32;
+    let base = include_bytes!("../icon.rgba");
+    let mut pixels = vec![0; SIZE * SIZE * 4];
+    // Reserve the upper corner for the status indicator.
+    for y in 0..BASE_SIZE {
+        for x in 0..BASE_SIZE {
+            let from = (y * SIZE / BASE_SIZE * SIZE + x * SIZE / BASE_SIZE) * 4;
+            let to = ((y + 14) * SIZE + x + 1) * 4;
+            pixels[to..to + 4].copy_from_slice(&base[from..from + 4]);
+        }
+    }
     let signal = if running {
         [156, 255, 75, 255]
     } else {
         [255, 105, 117, 255]
     };
-    for y in 0_i32..48 {
-        for x in 0_i32..48 {
-            // Keep the monogram and status mark distinct at 16×16.
-            let monogram = ((17..=22).contains(&y) || (36..=41).contains(&y))
-                && (5..=26).contains(&x)
-                || (17..=41).contains(&y) && (x + y - 45).abs() <= 4;
-            let chevron = (24..=45).contains(&x) && (y - (6 + (x - 34).abs())).abs() <= 2;
-            let index = ((y * 48 + x) * 4) as usize;
-            if chevron {
-                pixels[index..index + 4].copy_from_slice(&signal);
-            } else if monogram {
-                pixels[index..index + 4].copy_from_slice(&[247, 251, 255, 255]);
-            }
+    for y in 2_i32..23 {
+        for x in 21_i32..48 {
+            let distance = (y - (6 + (x - 34).abs())).abs();
+            let color = if (24..=45).contains(&x) && distance <= 2 {
+                signal
+            } else if distance <= 4 {
+                [11, 20, 37, 255]
+            } else {
+                continue;
+            };
+            let index = (y as usize * SIZE + x as usize) * 4;
+            pixels[index..index + 4].copy_from_slice(&color);
         }
     }
     pixels
