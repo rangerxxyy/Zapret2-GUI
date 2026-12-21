@@ -176,8 +176,26 @@ try {
   console.log("Settings, alias, search, eco mode OK");
   await p.setViewportSize({ width: 760, height: 590 });
 
-  await p.getByText("Проверить", { exact: true }).click();
+  if (await p.getByRole("button", { name: "Проверить", exact: true }).count())
+    throw Error("check button");
   await p.getByText("Профили", { exact: true }).click();
+  const sourceName = await p.locator("article h2").innerText();
+  await p.locator(".profiles summary").first().click();
+  const profileInput = p.locator(".profiles textarea").first();
+  const originalProfile = await profileInput.inputValue();
+  await profileInput.fill(
+    [originalProfile.trimEnd(), "--filter-tcp=443", ""].join(
+      String.fromCharCode(10),
+    ),
+  );
+  await p.getByRole("button", { name: "Сохранить", exact: true }).click();
+  if ((await p.locator("article h2").innerText()) !== sourceName + " · копия")
+    throw Error(
+      "profile copy: " +
+        (await p.locator("article h2").innerText()) +
+        " / " +
+        sourceName,
+    );
   await p.getByText("ALT2", { exact: true }).click();
   await p.waitForSelector(".cm-line", { timeout: 2000 });
   await p.getByText("Создать копию").click();

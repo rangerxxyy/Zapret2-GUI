@@ -944,9 +944,7 @@ html.dark {
 .session .status.live {
   animation: ui-pop 0.27s ease-out;
 }
-.editor > :first-child {
-  animation: ui-enter 0.16s ease-out;
-}
+
 @keyframes ui-pop {
   from {
     opacity: 0.55;
@@ -957,20 +955,12 @@ html.dark {
     transform: scale(1);
   }
 }
-@keyframes ui-enter {
-  from {
-    opacity: 0.78;
-  }
-  to {
-    opacity: 1;
-  }
-}
+
 @media (prefers-reduced-motion: reduce) {
   [data-slot="switch"],
   [data-slot="switch-thumb"],
   .copy-check,
-  .session .status.live,
-  .editor > :first-child {
+  .session .status.live {
     animation: none;
     transition: none;
   }
@@ -1070,4 +1060,8 @@ html.dark {
 }
 .update-notice > span {
   margin-right: auto;
+}
+.profile-input textarea {
+  font-family: var(--mantine-font-family-monospace);
+  line-height: 1.55;
 }

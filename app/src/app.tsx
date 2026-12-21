@@ -33,7 +33,6 @@ import {
   Moon,
   Play,
   Square,
-  ShieldCheck,
   Copy,
   Terminal,
   Trash2,
@@ -536,9 +535,31 @@ function App() {
     ],
   ] as const;
   const fav = stars.includes(current.name);
-  const sections = active.args
-    .split(/^--new\s*$/m)
-    .filter((x) => x.includes("--name="));
+  const profileParts = active.args.split(/^(--new[ \t]*\r?)$/m);
+  const sections = profileParts.flatMap((text, index) => {
+    if (index % 2 !== 0) return [];
+    const name = text.match(/^--name=(.+)$/m)?.[1];
+    return name ? [{ text, index, name }] : [];
+  });
+  function focusProfile() {
+    if (edit) return;
+    source(custom ? current.name : "");
+    draft({
+      ...current,
+      name: custom ? current.name : display(current.name) + " · копия",
+      prev: custom ? current.prev : undefined,
+    });
+  }
+  function editProfile(index: number, value: string) {
+    const next = [...profileParts];
+    next[index] =
+      (index > 0 && !value.startsWith("\n") ? "\n" : "") +
+      value +
+      (index < next.length - 1 && !value.endsWith("\n") ? "\n" : "");
+    draft((previous) =>
+      previous ? { ...previous, args: next.join("") } : previous,
+    );
+  }
 
   const [journal, setJournal] = useState<"closed" | "normal" | "full">(
       "closed",
@@ -1106,7 +1127,7 @@ function App() {
               <div className="row title">
                 {edit ? (
                   <TextInput
-                    autoFocus
+                    autoFocus={code}
                     placeholder="Название стратегии"
                     aria-label="Название стратегии"
                     readOnly={!!original && original === live?.name}
@@ -1256,35 +1277,39 @@ function App() {
                     <Clipboard />
                   )}
                 </Icon>
-                <Button
-                  variant="light"
-                  disabled={!!error}
-                  leftSection={<ShieldCheck />}
-                  onClick={() => send("check", { args: active.args })}
-                >
-                  Проверить
-                </Button>
               </div>
               <section className="editor">
                 {code ? (
-                  <Editor
-                    key={current.name + !!edit}
-                    value={active.args}
-                    edit={!!edit}
-                    draft={draft}
-                  />
+                  <Editor value={active.args} edit={!!edit} draft={draft} />
                 ) : (
                   <div className="profiles">
                     {!sections.length && "Нет именованных профилей"}
-                    {sections.map((s, i) => (
-                      <details key={i}>
+                    {sections.map((profile) => (
+                      <details key={profile.index}>
                         <summary>
-                          {s.match(/--name=(.+)/)?.[1]}
+                          {profile.name}
                           <small>
-                            {s.includes("--filter-udp") ? "UDP" : "TCP"}
+                            {profile.text.includes("--filter-udp")
+                              ? "UDP"
+                              : "TCP"}
                           </small>
                         </summary>
-                        <pre>{s.trim()}</pre>
+                        <Textarea
+                          aria-label={"Аргументы профиля " + profile.name}
+                          value={profile.text}
+                          onFocus={focusProfile}
+                          onChange={(event) =>
+                            editProfile(
+                              profile.index,
+                              event.currentTarget.value,
+                            )
+                          }
+                          autosize
+                          minRows={2}
+                          maxRows={14}
+                          spellCheck={false}
+                          className="profile-input"
+                        />
                       </details>
                     ))}
                   </div>
