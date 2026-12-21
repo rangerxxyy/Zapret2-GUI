@@ -137,13 +137,7 @@ declare global {
       smoke?: boolean;
       last?: number;
     }) => void;
-    guiUpdate: (result: {
-      notes?: string;
-      empty?: boolean;
-      version?: string;
-      newer?: boolean;
-      error?: string;
-    }) => void;
+    guiUpdate: (result: { releases?: GuiRelease[]; error?: string }) => void;
     onMax: (value: boolean) => void;
     ipc: { postMessage: (s: string) => void };
     receive: (s: Message) => void;
@@ -207,6 +201,12 @@ const Editor = memo(function Editor({
     />
   );
 });
+type GuiRelease = {
+  tag: string;
+  date: string | null;
+  notes: string;
+  canInstall: boolean;
+};
 function App() {
   const [live, liveSet] = useState<Profile | null>(null),
     [max, setMax] = useState(false),
@@ -238,11 +238,24 @@ function App() {
     [target, rename] = useState(""),
     [label, setLabel] = useState("");
   const [guiOpen, setGuiOpen] = useState(false),
-    [releaseNotes, setReleaseNotes] = useState(""),
-    [releaseVersion, setReleaseVersion] = useState("");
+    [guiReleases, setGuiReleases] = useState<GuiRelease[]>([]),
+    [selectedTag, selectTag] = useState(""),
+    [dismissedUpdate, dismissUpdate] = useState("");
   const [guiBusy, setGuiBusy] = useState(false),
-    [guiVersion, setGuiVersion] = useState(""),
     [guiStatus, setGuiStatus] = useState("");
+  const latestUpdate = guiReleases.find((release) => release.canInstall);
+  const selectedUpdate = guiReleases.find(
+    (release) => release.tag === selectedTag,
+  );
+  function loadGuiReleases() {
+    setGuiBusy(true);
+    setGuiStatus("Загружаем релизы…");
+    send("guiUpdate");
+  }
+  function openGuiReleases() {
+    setGuiOpen(true);
+    if (!guiBusy && !guiReleases.length) loadGuiReleases();
+  }
   const aliases = cfg.aliases ?? {};
   function display(id: string) {
     return Object.hasOwn(aliases, id) ? aliases[id] : id;
@@ -347,20 +360,20 @@ function App() {
     };
 
     window.guiUpdate = (r) => {
-      if (r.version) {
-        setReleaseVersion(r.version);
-        setReleaseNotes(r.notes ?? "");
-      }
       setGuiBusy(false);
-      setGuiVersion(r.newer ? (r.version ?? "") : "");
-      setGuiStatus(
-        r.error ||
-          (r.newer
-            ? "Доступна версия " + r.version
-            : r.empty
-              ? "Релизы приложения пока не опубликованы"
-              : "Установлена актуальная версия"),
+      if (r.error) {
+        setGuiStatus(r.error);
+        return;
+      }
+      const releases = (r.releases ?? []).slice(0, 10);
+      setGuiReleases(releases);
+      selectTag((previous) =>
+        releases.some((release) => release.tag === previous)
+          ? previous
+          : ((releases.find((release) => release.canInstall) ?? releases[0])
+              ?.tag ?? ""),
       );
+      setGuiStatus(releases.length ? "" : "Релизы пока не опубликованы");
     };
     window.onMax = setMax;
     window.receive = (s) => {
@@ -375,6 +388,7 @@ function App() {
         set(s.config);
       if (first) {
         first = false;
+        if (!smoke) loadGuiReleases();
         setJournal(s.config?.collapse === false ? "normal" : "closed");
         if (
           !smoke &&
@@ -760,60 +774,95 @@ function App() {
           <Modal
             opened={guiOpen}
             onClose={() => setGuiOpen(false)}
-            title="Релизы Zapret2-GUI"
-            size="lg"
+            title="Обновление Zapret2-GUI"
+            size={720}
             radius="xl"
             centered
             classNames={{ content: "prefs", header: "prefsHead" }}
           >
-            <div className="release">
-              {releaseVersion && (
-                <strong>Последний выпуск · v{releaseVersion}</strong>
-              )}
-              {releaseNotes && (
-                <div className="release-notes">
-                  {releaseNotes
-                    .split("\n")
-                    .map((line, i) =>
-                      /^#{1,4} /.test(line) ? (
-                        <strong key={i}>{line.replace(/^#+ /, "")}</strong>
-                      ) : (
-                        <div key={i}>
-                          {line.replace(/^- /, "• ").replaceAll("`", "") || " "}
-                        </div>
-                      ),
-                    )}
-                </div>
-              )}
-              {guiStatus && <span role="status">{guiStatus}</span>}
-              <div className="row">
-                <Button
-                  variant="light"
-                  disabled={guiBusy}
-                  onClick={() => {
-                    setGuiBusy(true);
-                    setGuiStatus("Проверяем GitHub…");
-                    send("guiUpdate");
-                  }}
+            <div className="release-heading">
+              <span>Выберите версию</span>
+              <small>rangerxxyy/Zapret2-GUI</small>
+              <small className="release-source">GitHub</small>
+            </div>
+            {guiStatus && <p role="status">{guiStatus}</p>}
+            <div
+              className="release-list"
+              role="radiogroup"
+              aria-label="Версии Zapret2-GUI"
+            >
+              {guiReleases.map((release) => (
+                <div
+                  className="release-card"
+                  data-selected={selectedTag === release.tag}
+                  key={release.tag}
                 >
-                  Проверить версию приложения
-                </Button>
-                {guiVersion && (
-                  <Button
-                    disabled={guiBusy || !!live}
-                    onClick={() => {
-                      setGuiBusy(true);
-                      setGuiStatus("Загружаем обновление…");
-                      send("guiUpdate", { install: true });
-                    }}
-                  >
-                    Обновить до {guiVersion}
-                  </Button>
-                )}
-              </div>
-              {guiVersion && live && (
-                <span>Остановите стратегию перед обновлением.</span>
-              )}
+                  <label className="release-choice">
+                    <span>
+                      <strong>{release.tag}</strong>
+                      {release.date && (
+                        <time dateTime={release.date}>
+                          {release.date.slice(0, 10)}
+                        </time>
+                      )}
+                    </span>
+                    <input
+                      type="radio"
+                      name="gui-release"
+                      checked={selectedTag === release.tag}
+                      onChange={() => selectTag(release.tag)}
+                    />
+                  </label>
+                  {selectedTag === release.tag && (
+                    <div className="release-detail">
+                      {release.notes.trim()
+                        ? release.notes
+                            .split("\n")
+                            .map((line, i) =>
+                              /^#{1,4} /.test(line) ? (
+                                <strong key={i}>
+                                  {line.replace(/^#+ /, "")}
+                                </strong>
+                              ) : (
+                                <div key={i}>
+                                  {line
+                                    .replace(/^- /, "• ")
+                                    .replaceAll("\x60", "") || " "}
+                                </div>
+                              ),
+                            )
+                        : "Описание отсутствует"}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            {selectedUpdate && !selectedUpdate.canInstall && (
+              <p className="release-hint">Установка этой версии недоступна.</p>
+            )}
+            {selectedUpdate?.canInstall && live && (
+              <p className="release-hint">
+                Остановите стратегию перед обновлением.
+              </p>
+            )}
+            <div className="release-actions">
+              <Button
+                variant="light"
+                disabled={guiBusy}
+                onClick={loadGuiReleases}
+              >
+                Проверить снова
+              </Button>
+              <Button
+                disabled={guiBusy || !!live || !selectedUpdate?.canInstall}
+                onClick={() => {
+                  setGuiBusy(true);
+                  setGuiStatus("Загружаем обновление…");
+                  send("guiUpdate", { tag: selectedTag });
+                }}
+              >
+                Установить
+              </Button>
             </div>
           </Modal>
           <header
@@ -829,16 +878,12 @@ function App() {
               variant="subtle"
               size="xs"
               aria-label="Релизы Zapret2-GUI"
-              onClick={() => {
-                setGuiOpen(true);
-                if (!guiBusy && !releaseVersion) {
-                  setGuiBusy(true);
-                  setGuiStatus("Проверяем GitHub…");
-                  send("guiUpdate");
-                }
-              }}
+              onClick={openGuiReleases}
             >
               v{__APP_VERSION__}
+              {latestUpdate && (
+                <span className="version-dot" aria-hidden="true" />
+              )}
             </Button>
             <div className={available || staged ? "settingsDot" : ""}>
               <Icon label="Настройки" click={() => openSettings(true)}>
@@ -866,13 +911,30 @@ function App() {
               </Icon>
             </div>
           </header>
+          {latestUpdate && latestUpdate.tag !== dismissedUpdate && (
+            <aside
+              className="update-notice glass"
+              aria-label="Доступно обновление"
+            >
+              <span>Доступно обновление {latestUpdate.tag}</span>
+              <Button size="xs" variant="subtle" onClick={openGuiReleases}>
+                Посмотреть
+              </Button>
+              <Icon
+                label="Скрыть уведомление"
+                click={() => dismissUpdate(latestUpdate.tag)}
+              >
+                <X />
+              </Icon>
+            </aside>
+          )}
           <div className="session glass">
             <span
               role="status"
               key={live ? "running" : "stopped"}
               className={live ? "status live" : "status stopped"}
             >
-              <ChevronUp aria-hidden="true" />
+              <span className="run-dot" aria-hidden="true" />
               {live ? "Запущен" : "Остановлен"}
             </span>
             <button
@@ -995,7 +1057,7 @@ function App() {
                             </span>
                             {live?.name === p.name && (
                               <b className="status live badge">
-                                <ChevronUp aria-hidden="true" />
+                                <span className="run-dot" aria-hidden="true" />
                                 Запущен
                               </b>
                             )}

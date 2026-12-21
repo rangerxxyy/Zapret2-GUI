@@ -350,27 +350,56 @@ fn live_download() {
     assert_eq!(result["latest"], ver);
 }
 
-pub fn gui_update(install: bool) -> Result<Value> {
+pub fn gui_update(selected: Option<&str>) -> Result<Value> {
     const REPO: &str = "rangerxxyy/Zapret2-GUI";
     const ASSET: &str = if cfg!(target_arch = "x86") {
         "Zapret2-GUI-x86.exe"
     } else {
         "Zapret2-GUI.exe"
     };
-    let bytes = match get(&format!(
-        "https://api.github.com/repos/{REPO}/releases/latest"
-    )) {
-        Ok(bytes) => bytes,
-        Err(error) if error.to_string().contains("404") => return Ok(json!({"empty":true})),
-        Err(error) => return Err(error),
+    let bytes = get(&format!(
+        "https://api.github.com/repos/{REPO}/releases?per_page=10"
+    ))?;
+    let releases: Vec<Value> = serde_json::from_slice(&bytes)?;
+    let installed = Version::parse(env!("CARGO_PKG_VERSION"))?;
+    let mut entries = Vec::new();
+    for release in releases.iter().take(10) {
+        if release["draft"] == true || release["prerelease"] == true {
+            continue;
+        }
+        let Some(tag) = release["tag_name"].as_str() else {
+            continue;
+        };
+        let Ok(version) = Version::parse(tag.strip_prefix('v').unwrap_or(tag)) else {
+            continue;
+        };
+        if !version.pre.is_empty() {
+            continue;
+        }
+        let supported = release["assets"].as_array().is_some_and(|assets| {
+            assets
+                .iter()
+                .any(|asset| asset["name"] == ASSET && asset["digest"].is_string())
+        });
+        let can_install = supported && version > installed;
+        entries.push((version,json!({"tag":tag,"date":release["published_at"],"notes":release["body"].as_str().unwrap_or("").chars().take(8000).collect::<String>(),"canInstall":can_install})));
+    }
+    entries.sort_by(|a, b| b.0.cmp(&a.0));
+    let Some(tag) = selected else {
+        return Ok(
+            json!({"releases":entries.into_iter().map(|(_,entry)|entry).collect::<Vec<_>>()}),
+        );
     };
-    let response: Value = serde_json::from_slice(&bytes)?;
-    let tag = response["tag_name"]
-        .as_str()
-        .ok_or("Нет опубликованной версии")?;
-    let version = Version::parse(tag.trim_start_matches('v'))?;
-    let newer = version > Version::parse(env!("CARGO_PKG_VERSION"))? && version.pre.is_empty();
-    if install && newer {
+    let version = entries
+        .iter()
+        .find(|(_, entry)| entry["tag"] == tag && entry["canInstall"] == true)
+        .map(|(version, _)| version)
+        .ok_or("Эту версию нельзя установить")?;
+    let response = releases
+        .iter()
+        .find(|release| release["tag_name"] == tag)
+        .ok_or("Релиз не найден")?;
+    {
         let asset = response["assets"]
             .as_array()
             .and_then(|assets| assets.iter().find(|asset| asset["name"] == ASSET))
@@ -398,7 +427,5 @@ pub fn gui_update(install: bool) -> Result<Value> {
         file.persist(&executable)?;
         Command::new(executable).spawn()?;
     }
-    Ok(
-        json!({"version":version.to_string(),"newer":newer,"restart":install&&newer,"notes":response["body"].as_str().unwrap_or("").chars().take(24000).collect::<String>()}),
-    )
+    Ok(json!({"restart":true}))
 }

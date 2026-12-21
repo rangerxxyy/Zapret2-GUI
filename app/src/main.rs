@@ -301,15 +301,15 @@ fn main() {
         let op = v["op"].as_str().unwrap_or("");
         match op {
             "guiUpdate" if !gui_busy && !smoke => {
-                let install=v["install"]==true;
-                if install && child.is_some() {
+                let selected = v["tag"].as_str().map(str::to_owned);
+                if selected.is_some() && child.is_some() {
                     let _=web.evaluate_script("window.guiUpdate({error:'Остановите стратегию перед обновлением'})");
                     return;
                 }
                 gui_busy=true;
                 let proxy=smoke_proxy.clone();
                 std::thread::spawn(move || {
-                    let data=updates::gui_update(install).unwrap_or_else(|e|json!({"error":e.to_string()}));
+                    let data=updates::gui_update(selected.as_deref()).unwrap_or_else(|e|json!({"error":e.to_string()}));
                     let _=proxy.send_event(json!({"op":"guiUpdated","data":data}));
                 });
             }

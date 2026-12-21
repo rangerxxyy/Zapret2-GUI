@@ -97,14 +97,35 @@ try {
   await p.getByRole("button", { name: "Релизы Zapret2-GUI" }).click();
   await p.evaluate(() =>
     window.guiUpdate({
-      version: "0.2.0",
-      newer: true,
-      notes: "## Изменения\n- Проверка обновления",
+      releases: Array.from({ length: 11 }, (_, i) => ({
+        tag: i === 0 ? "v0.2.0" : "v0.1." + (10 - i),
+        date: "2026-12-21",
+        canInstall: i === 0,
+        notes:
+          i === 0 ? "## Изменения\n- Проверка обновления" : "Предыдущий выпуск",
+      })),
     }),
   );
-  await p.getByText("Обновить до 0.2.0", { exact: true }).waitFor();
   await p.getByText("• Проверка обновления", { exact: true }).waitFor();
+  if ((await p.locator(".release-list").getByRole("radio").count()) !== 10)
+    throw Error("release limit");
+  await p.locator(".release-list").getByRole("radio").nth(1).check();
+  await p.getByText("Предыдущий выпуск", { exact: true }).waitFor();
+  if (
+    await p.getByRole("button", { name: "Установить", exact: true }).isEnabled()
+  )
+    throw Error("unavailable release");
+  await p.locator(".release-list").getByRole("radio").first().check();
+  if (
+    !(await p
+      .getByRole("button", { name: "Установить", exact: true })
+      .isEnabled())
+  )
+    throw Error("available release");
   await p.keyboard.press("Escape");
+  await p.getByText("Доступно обновление v0.2.0", { exact: true }).waitFor();
+  await p.getByLabel("Скрыть уведомление").click();
+  await p.locator(".update-notice").waitFor({ state: "detached" });
   await p.getByLabel("Настройки", { exact: true }).click();
   await p.getByText("Обновления Flowseal").waitFor();
   await p.waitForTimeout(300);
