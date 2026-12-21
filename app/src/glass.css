@@ -990,7 +990,8 @@ html.dark {
   color: var(--mint);
 }
 .release-list {
-  max-height: min(52vh, 500px);
+  height: min(52vh, 500px);
+  align-content: start;
   overflow: auto;
   display: grid;
   gap: 7px;
@@ -1020,12 +1021,42 @@ html.dark {
   width: 16px;
   height: 16px;
 }
+.release-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 220ms ease,
+    opacity 180ms ease;
+}
+.release-card[data-selected="true"] .release-collapse {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
 .release-detail {
+  overflow: hidden;
+  min-height: 0;
+}
+.release-detail::before {
+  content: "";
+  display: block;
   border-top: 1px solid var(--line);
-  margin: 0 12px 12px;
-  padding-top: 10px;
+  margin-bottom: 10px;
+}
+.release-detail {
+  padding-inline: 12px;
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+.release-detail::after {
+  content: "";
+  display: block;
+  height: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .release-collapse {
+    transition: none;
+  }
 }
 .release-detail strong {
   display: block;

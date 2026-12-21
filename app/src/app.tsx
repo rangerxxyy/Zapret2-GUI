@@ -838,7 +838,10 @@ function App() {
                       }
                     />
                   </label>
-                  {visibleTag === release.tag && (
+                  <div
+                    className="release-collapse"
+                    aria-hidden={visibleTag !== release.tag}
+                  >
                     <div className="release-detail">
                       {release.notes.trim()
                         ? release.notes
@@ -858,7 +861,7 @@ function App() {
                             )
                         : "Описание отсутствует"}
                     </div>
-                  )}
+                  </div>
                 </div>
               ))}
             </div>

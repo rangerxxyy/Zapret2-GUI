@@ -117,6 +117,59 @@ try {
       .isEnabled())
   )
     throw Error("reinstall current release");
+  const releaseList = p.locator(".release-list");
+  const listHeight = await releaseList.evaluate((list) => list.clientHeight);
+  await p.evaluate(() =>
+    window.guiUpdate({
+      releases: [
+        {
+          tag: "v0.2.0",
+          notes: "- Проверка обновления",
+          canInstall: true,
+          newer: true,
+        },
+        {
+          tag: "v0.1.0",
+          notes: "Текущий выпуск",
+          canInstall: true,
+          newer: false,
+        },
+        {
+          tag: "v0.0.9",
+          notes: "Предыдущий выпуск",
+          canInstall: false,
+          newer: false,
+        },
+        ...Array.from({ length: 7 }, (_, i) => ({
+          tag: "v0.0." + i,
+          notes: "",
+          canInstall: false,
+          newer: false,
+        })),
+      ].map((release, i) =>
+        i === 0
+          ? {
+              ...release,
+              notes:
+                release.notes +
+                String.fromCharCode(10) +
+                Array(100)
+                  .fill("Длинное описание")
+                  .join(String.fromCharCode(10)),
+            }
+          : release,
+      ),
+    }),
+  );
+  await p.waitForTimeout(260);
+  if (
+    !(await releaseList.evaluate(
+      (list, height) =>
+        list.clientHeight === height && list.scrollHeight > height,
+      listHeight,
+    ))
+  )
+    throw Error("bounded release list");
   await p.locator(".release-list").getByRole("radio").nth(2).check();
   await p.getByText("Предыдущий выпуск", { exact: true }).waitFor();
   if (
