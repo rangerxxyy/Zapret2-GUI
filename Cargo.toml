@@ -1,0 +1,21 @@
+[package]
+name = "zapret-panel"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+semver = "1.0.28"
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tao = "0.38.0"
+tempfile = "3.27.0"
+tray-icon = { version = "0.28.0", default-features = false }
+wry = "0.58.2"
+zip = { version = "4", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+embed-manifest = "1.5.1"
+winresource = "0.1.34"
+
+[features]
+admin=[]
