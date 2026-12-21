@@ -1,0 +1,56 @@
+name: Windows builds
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            arch: x64
+            file: Zapret2-GUI.exe
+          - target: i686-pc-windows-msvc
+            arch: x86
+            file: Zapret2-GUI-x86.exe
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: rustup target add ${{ matrix.target }}
+      - run: npm ci
+      - run: npm run prebuild
+      - run: npx --no-install tsc
+      - run: node build.mjs
+      - run: cargo fmt --check
+      - run: cargo test --locked --target ${{ matrix.target }}
+      - run: cargo build --locked --release --features admin --target ${{ matrix.target }}
+      - name: Confirm PE architecture and stage executable
+        run: |
+          $bin = "target/${{ matrix.target }}/release/zapret-panel.exe"
+          $bytes = [IO.File]::ReadAllBytes((Resolve-Path $bin))
+          $machine = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 60) + 4)
+          $expected = if ("${{ matrix.arch }}" -eq "x86") { 0x014c } else { 0x8664 }
+          if ($machine -ne $expected) { throw "Unexpected PE architecture: $machine" }
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item $bin "dist/${{ matrix.file }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Zapret2-GUI-${{ matrix.arch }}
+          path: app/dist/${{ matrix.file }}
+          if-no-files-found: error
